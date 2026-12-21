@@ -1,0 +1,455 @@
+# BETA CLI – AI Agent Development Steps
+
+## 1. Project Initialization
+
+1. Create a new folder for the project.
+2. Open the folder in VS Code.
+3. Run the following command:
+
+   ```bash
+   npm init -y
+   ```
+
+4. Create an `index.js` file in the root directory.
+5. Add the following line at the top of `index.js`:
+
+   ```js
+   #!/usr/bin/env node
+   ```
+
+   This is called a **Shebang**. It tells the operating system to execute the file using Node.js.
+
+6. Add a `bin` field inside `package.json`:
+
+   ```json
+   "bin": {
+       "beta": "./index.js"
+   }
+   ```
+
+   This registers `beta` as the CLI command.
+
+7. Run:
+
+   ```bash
+   npm link
+   ```
+
+   This creates a global symlink to your local package, allowing you to execute the `beta` command from any terminal directory.
+
+## 2. Install Dependencies
+
+1. Create the following folders:
+
+   - `src/graph`
+   - `src/ai/tools`
+   - `src/utils`
+
+2. Install the required dependencies:
+
+   ```bash
+   npm install langchain @langchain/langgraph @langchain/groq zod dotenv
+   ```
+
+3. Understand the purpose of each dependency:
+
+   - `langchain` – Framework for building LLM applications and agents.
+   - `@langchain/langgraph` – Builds stateful AI agent workflows using graphs.
+   - `@langchain/groq` – Connects LangChain with Groq-hosted language models.
+   - `zod` – Validates data and defines tool input schemas.
+   - `dotenv` – Loads environment variables from `.env` files.
+
+## 3. API Key Management and Settings
+
+1. The CLI should work regardless of the directory from which the user executes it.
+2. A `.env` file loaded from a different working directory may not be found automatically.
+3. Instead of depending on a project-level `.env` file, create a configuration directory inside the user's home directory.
+4. Use Node.js `os` and `path` modules:
+
+   ```js
+   import os from "os";
+   import path from "path";
+
+   export const HOME_DIR = os.homedir();
+
+   export const CONFIG_DIR = path.join(
+       HOME_DIR,
+       ".beta"
+   );
+   ```
+
+5. On the first execution, create the `.beta` directory if it does not exist.
+6. Inside `.beta`, create a `.settings.json` file.
+7. Ask the user to enter their Groq API key if it is not already configured.
+8. Save the API key in `.settings.json` so it can be reused on subsequent executions.
+9. Create utility functions:
+
+   - `getSettingsFile()` – Reads the settings file or creates it if missing.
+   - `setApiKey(apiKey)` – Saves the API key.
+   - `getApiKey()` – Retrieves the saved API key.
+
+10. Use `fs/promises` for asynchronous file operations.
+11. Use `readline/promises` to collect input from the terminal.
+12. Never print the API key in the terminal or commit the settings file to GitHub.
+
+## 4. Configure the CLI Entry Point
+
+1. Create `src/main.js`.
+2. Import the settings utilities and readline interface.
+3. Implement the `main()` function.
+4. Check whether the API key exists.
+5. If the API key is missing, ask the user to enter it.
+6. Save the API key using `setApiKey()`.
+7. Retrieve the saved API key using `getApiKey()`.
+8. Export the `main()` function.
+9. Import and execute `main()` from the root `index.js`.
+
+## 5. Configure the Groq LLM
+
+1. Create `src/ai/model.js`.
+2. Import `ChatGroq` from `@langchain/groq`.
+3. Import `getApiKey()` from the settings utility.
+4. Create an asynchronous `getModel()` function.
+5. Retrieve the API key from `.settings.json`.
+6. Initialize the Groq model:
+
+   ```js
+   const model = new ChatGroq({
+       apiKey,
+       model: "openai/gpt-oss-120b",
+       temperature: 0
+   });
+   ```
+
+7. Return the model instance.
+8. Handle missing API keys and initialization errors.
+
+## 6. Test the Groq Connection
+
+1. Import `getModel()` into `main.js`.
+2. Initialize the model.
+3. Use the `invoke()` method to send a test prompt.
+
+   ```js
+   const response = await model.invoke(
+       "Explain what an AI agent is."
+   );
+   ```
+
+4. Print `response.content` in the terminal.
+5. Run the `beta` command.
+6. Verify that Groq returns a response successfully.
+
+## 7. Understand LangGraph Fundamentals
+
+Before building the agent, understand these three concepts:
+
+**State**
+- Stores information shared between graph nodes.
+- Maintains the conversation messages.
+- Gets updated as the graph executes.
+
+**Nodes**
+- Individual functions that perform specific operations.
+- Examples: chatbot node and tool execution node.
+
+**Edges**
+- Define the execution flow between nodes.
+- Can be normal edges or conditional edges.
+
+## 8. Create the Graph State
+
+1. Create `src/graph/state.js`.
+2. Import `Annotation` and `MessagesAnnotation` from `@langchain/langgraph`.
+3. Define the graph state:
+
+   ```js
+   import {
+       Annotation,
+       MessagesAnnotation
+   } from "@langchain/langgraph";
+
+   export const GraphState = Annotation.Root({
+       ...MessagesAnnotation.spec
+   });
+   ```
+
+4. Understand that `MessagesAnnotation` provides a message state with an appropriate reducer.
+5. The reducer allows new messages to be appended to the conversation instead of replacing the entire message history.
+
+## 9. Create the Chatbot Node
+
+1. Create `src/graph/nodes.js`.
+2. Import `getModel()` from `src/ai/model.js`.
+3. Create an asynchronous `chatbot()` function.
+4. Accept the graph state as an argument.
+5. Initialize the Groq model.
+6. Send `state.messages` to the model using `invoke()`.
+7. Return the AI response:
+
+   ```js
+   return {
+       messages: [response]
+   };
+   ```
+
+8. Understand that the node receives the current state and returns updates to that state.
+
+## 10. Build the First LangGraph Workflow
+
+1. Create `src/graph/graph.js`.
+2. Import the following from `@langchain/langgraph`:
+
+   - `StateGraph`
+   - `START`
+   - `END`
+
+3. Import `GraphState` and the `chatbot` node.
+4. Initialize a new `StateGraph`.
+5. Register the chatbot node using `addNode()`.
+6. Connect `START` to the chatbot node.
+7. Connect the chatbot node to `END`.
+8. Compile the graph using `compile()`.
+9. Export the compiled graph as `app`.
+
+   ```js
+   const graph = new StateGraph(GraphState)
+       .addNode("chatbot", chatbot)
+       .addEdge(START, "chatbot")
+       .addEdge("chatbot", END);
+
+   export const app = graph.compile();
+   ```
+
+10. Understand that this is currently a simple chatbot workflow, not yet a tool-using agent.
+
+## 11. Connect LangGraph with the CLI
+
+1. Import the compiled graph into `main.js`.
+2. Pass the initial user message to the graph:
+
+   ```js
+   const response = await app.invoke({
+       messages: [
+           {
+               role: "user",
+               content: "Explain LangGraph."
+           }
+       ]
+   });
+   ```
+
+3. Retrieve the latest message from `response.messages`.
+4. Print its content in the terminal.
+5. Test the complete workflow using:
+
+   ```bash
+   beta
+   ```
+
+6. Verify the following:
+
+   - Settings directory is created.
+   - API key is requested on the first run.
+   - API key is saved.
+   - Groq model initializes.
+   - LangGraph executes.
+   - AI response is displayed.
+
+## 12. Implement Interactive Terminal Chat
+
+1. Replace the hardcoded prompt with terminal input.
+2. Use `readline/promises` to accept user messages.
+3. Create a continuous conversation loop.
+4. Allow the user to enter multiple prompts.
+5. Pass the conversation history to LangGraph.
+6. Update the message history after every response.
+7. Add an exit command such as `exit` or `quit`.
+8. Close the readline interface when the user exits.
+9. Handle empty messages and unexpected errors.
+
+## 13. Implement Conversation Memory
+
+1. Understand the difference between message history and persistent conversation memory.
+2. Use LangGraph checkpointers to preserve graph state.
+3. Import `MemorySaver` from `@langchain/langgraph`.
+4. Compile the graph with a checkpointer.
+5. Pass a `thread_id` through the graph configuration.
+6. Reuse the same `thread_id` for messages belonging to the same conversation.
+7. Test whether the agent remembers earlier messages.
+8. Understand that `MemorySaver` stores state in application memory and does not provide persistence across process restarts.
+
+## 14. Create Custom AI Tools
+
+1. Navigate to `src/ai/tools/`.
+2. Create separate files for individual tools.
+3. Import `tool()` from `langchain`.
+4. Import `z` from `zod`.
+5. Define the tool's name and description.
+6. Define the input schema using Zod.
+7. Implement the function that performs the actual operation.
+8. Export the tool.
+
+Example:
+
+   ```js
+   import { tool } from "langchain";
+   import { z } from "zod";
+
+   export const calculatorTool = tool(
+       async ({ a, b }) => {
+           return a + b;
+       },
+       {
+           name: "calculator",
+           description: "Adds two numbers.",
+           schema: z.object({
+               a: z.number(),
+               b: z.number()
+           })
+       }
+   );
+   ```
+
+9. Understand that the tool description helps the LLM decide when to use the tool.
+10. Zod validates the arguments passed to the tool.
+
+## 15. Bind Tools to the Groq Model
+
+1. Import your custom tools into `model.js` or a dedicated tool configuration file.
+2. Collect the tools into an array.
+3. Initialize the Groq model.
+4. Use `bindTools()` to make the tools available to the model.
+
+   ```js
+   const modelWithTools = model.bindTools([
+       calculatorTool
+   ]);
+   ```
+
+5. Understand that binding tools does not execute them.
+6. The LLM only generates a tool call when it decides a tool is required.
+
+## 16. Implement Tool Calling in LangGraph
+
+1. Update the chatbot node to use the model with bound tools.
+2. Check whether the AI response contains tool calls.
+3. Create a dedicated tool execution node.
+4. Import `ToolNode` from `@langchain/langgraph/prebuilt`.
+5. Initialize the tool node with your available tools.
+6. Register the tool node in the graph.
+7. Import `toolsCondition` from `@langchain/langgraph/prebuilt`.
+8. Add a conditional edge after the chatbot node.
+9. If the AI requests a tool, route execution to the tool node.
+10. If no tool is requested, route execution to `END`.
+11. Add an edge from the tool node back to the chatbot node.
+
+## 17. Build the Complete Agent Loop
+
+The final workflow should look like this:
+
+   ```text
+   START
+     |
+     v
+   Chatbot Node
+     |
+     v
+   Tool Decision
+     |
+     |------------------|
+     |                  |
+   Tool Needed       No Tool
+     |                  |
+     v                  v
+   Tool Node           END
+     |
+     v
+   Chatbot Node
+     |
+     v
+   Tool Decision
+   ```
+
+1. The user sends a request.
+2. The chatbot node sends it to the LLM.
+3. The LLM decides whether a tool is required.
+4. If required, LangGraph executes the tool.
+5. The tool result is added to the message history.
+6. The chatbot receives the tool result.
+7. The LLM generates a final response or requests another tool.
+8. The workflow continues until no more tools are required.
+
+## 18. Error Handling and Security
+
+1. Handle invalid or missing API keys.
+2. Handle Groq API errors and rate limits.
+3. Handle invalid tool arguments.
+4. Handle tool execution failures.
+5. Prevent the CLI from crashing on unexpected input.
+6. Avoid exposing API keys in logs or error messages.
+7. Add `.settings.json` and `.env` to `.gitignore` if they are inside the repository.
+8. Restrict permissions on the settings file where supported.
+9. Validate user input before executing tools.
+10. Require confirmation before destructive operations such as deleting files.
+
+## 19. Final Testing
+
+1. Run the CLI from the project directory.
+2. Run the CLI from a different directory.
+3. Verify that the saved API key is accessible.
+4. Verify that the API key is requested only when missing.
+5. Test normal AI conversations.
+6. Test multiple messages in the same conversation.
+7. Test tool selection and execution.
+8. Test multiple consecutive tool calls.
+9. Test invalid tool arguments.
+10. Test API failures and network interruptions.
+11. Verify that the application exits cleanly.
+
+## 20. Final Project Architecture
+
+```text
+beta/
+│
+├── index.js
+├── package.json
+├── package-lock.json
+├── .gitignore
+│
+└── src/
+    │
+    ├── main.js
+    │
+    ├── utils/
+    │   ├── constant.js
+    │   ├── file.util.js
+    │   └── readline.js
+    │
+    ├── ai/
+    │   ├── model.js
+    │   └── tools/
+    │       ├── calculator.js
+    │       └── index.js
+    │
+    └── graph/
+        ├── state.js
+        ├── nodes.js
+        └── graph.js
+```
+
+### Learning Outcomes
+
+By completing this project, you will understand:
+
+- Building and registering custom Node.js CLI applications.
+- Managing local configuration and API credentials.
+- Integrating Groq-hosted LLMs with LangChain.
+- Understanding LangGraph state, nodes and edges.
+- Building interactive terminal applications.
+- Maintaining conversation history and memory.
+- Creating custom tools using Zod.
+- Implementing LLM tool calling.
+- Building conditional workflows and agent loops.
+- Handling errors and securing an AI-powered CLI.
+- Designing modular AI agent architectures.
