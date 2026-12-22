@@ -9,9 +9,18 @@ async function main(){
         await setApiKey(apiKey)
         //rl.close()
     }
-    const apiKey = await getApiKey()
-    //console.log(apiKey)
+    const response = await getApiKey()
+    if(response.error){
+        console.log("Invalid or Expired API Key")
+
+        const  apiKey = rl.question("Enter your API Key : ")
+        await setApiKey(apiKey)
+        return main()
+    }
+    const apiKey = response.apiKey
+
     await initGraph()
+    
     rl.close()
 }
 

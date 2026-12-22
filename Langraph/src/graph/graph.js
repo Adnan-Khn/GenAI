@@ -15,10 +15,11 @@ const graph = new StateGraph(stateFormat)
 .addEdge("LLMNode",END)
 .compile()
 
-export default initGraph = async()=>{
-    const userInput = await rl.question("[User] : ")
-
+const initGraph = async() =>{
+    
     while(true){
+        const userInput = await rl.question("[User] : ")
+        
         const response = await graph.invoke({
             messages : [
                 new HumanMessage(userInput)
@@ -27,3 +28,4 @@ export default initGraph = async()=>{
         console.log("[AI] : ", response)
     }
 }
+export default initGraph
